@@ -189,6 +189,7 @@ def _build_model(
         )
     if not (source / "src/hub/backbones.py").is_file():
         raise FileNotFoundError(f"Missing pinned V-JEPA source: {source}")
+
     filename, sha256 = _CHECKPOINTS[name]
     checkpoint = directory / filename
     if pretrained and not checkpoint.is_file():
