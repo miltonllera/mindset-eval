@@ -26,8 +26,8 @@ torch.set_float32_matmul_precision('high')
 logging.basicConfig(level=logging.INFO)
 _logger = logging.getLogger(__name__)
 
-TEST_COLUMNS = ['Path', 'Class', 'OutlineMode', 'OutlineDistance', 'OutlineScale']
 TARGET_COLUMN = 'Class'
+PATH_COLUMN = 'Path'
 
 
 def test_model_on_silhouettes(
@@ -58,19 +58,17 @@ def test_model_on_silhouettes(
         raise ValueError(
             f"Target column <{TARGET_COLUMN}> not found in annotation file <{annotations_file}>"
         )
+    if PATH_COLUMN not in annotations.columns:
+        raise ValueError(
+            f"Path column <{PATH_COLUMN}> not found in annotation file <{annotations_file}>"
+        )
 
     dataset_target_classes = sorted(annotations[TARGET_COLUMN].unique().to_list())
     _logger.info(f"Found {len(dataset_target_classes)} target dataset classes.")
 
-    avail_columns = [col for col in TEST_COLUMNS if col in annotations.columns]
-    if 'Path' not in avail_columns or TARGET_COLUMN not in avail_columns:
-        avail_columns = ['Path', TARGET_COLUMN] + [
-            c for c in annotations.columns if c not in ['Path', TARGET_COLUMN]
-        ]
-
     test_dataset = AnnotatedDataset(
         annotations_file=annotations_file,
-        test_columns=avail_columns,
+        test_columns=[PATH_COLUMN, TARGET_COLUMN],
         transform=model_transform(model),
         filter_expr=filter_expr,
     )
@@ -109,20 +107,23 @@ def test_model_on_silhouettes(
 
                 record = {
                     'SampleID': n + i,
-                    'Path': batch.get('Path', [''])[i],
+                    'Path': batch.get(PATH_COLUMN, [''])[i],
                     'Target': target_class,
                     'Prediction': pred_class,
                     'Correct': is_correct,
                     'Confidence': probs[i, pred_indices[i]].item(),
                 }
-                for col in avail_columns:
-                    if col not in ['Path', TARGET_COLUMN] and col in batch:
-                        record[col] = batch[col][i]
 
                 all_records.append(record)
             n += batch_size_cur
 
     df = pl.DataFrame(all_records)
+    metadata_columns = [
+        c for c in annotations.columns
+        if c not in set(df.columns) | {TARGET_COLUMN}
+    ]
+    if metadata_columns:
+        df = pl.concat([df, annotations.select(metadata_columns)], how="horizontal")
     predictions_file_path = results_folder / f"predictions_{unmapped_mode}.csv"
     df.write_csv(predictions_file_path)
 
